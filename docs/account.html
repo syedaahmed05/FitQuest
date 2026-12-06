@@ -32,13 +32,13 @@
       <div class="auth-aside">
         <p class="eyebrow">YOUR NEXT STEP</p>
         <h1>Your FitQuest account</h1>
-        <p>Sign in or create an account to see how the student fitness app could work.</p>
+        <p>Sign in or create an account to start tracking your workouts.</p>
       </div>
       <section class="content-card auth-card">
         <div class="shared-invite-notice" id="shared-invite-notice" hidden>
           <p class="eyebrow">PROFILE INVITATION</p>
           <p>A FitQuest member shared their profile with you. Sign in or create a demo account to view it and connect.</p>
-          <p class="muted">This is a demo sign-in: credentials are not verified or saved, and connections stay in this browser.</p>
+          
         </div>
         <div class="auth-tabs" role="tablist" aria-label="Account options">
           <button class="auth-tab active" type="button" data-auth-tab="login" role="tab" aria-selected="true">Sign in</button>
@@ -47,8 +47,8 @@
         <div data-auth-panel="login">
           <p class="eyebrow">WELCOME BACK</p>
           <h2>Good to see you</h2>
-          <p class="muted">This sign-in form is a visual demo only.</p>
-          <form class="simple-form demo-form" data-shared-auth>
+          <p class="muted">Sign in with your email and password.</p>
+          <form class="simple-form" id="login-form">
             <label for="login-email">Email address</label>
             <input id="login-email" type="email" placeholder="you@example.com" autocomplete="email" required>
             <label for="login-password">Password</label>
@@ -60,16 +60,18 @@
         <div data-auth-panel="signup" hidden>
           <p class="eyebrow">START YOUR JOURNEY</p>
           <h2>Make an account</h2>
-          <p class="muted">Create a sample account to preview the sign-up flow.</p>
-          <form class="simple-form demo-form" data-shared-auth>
+          <p class="muted">Create an account to start logging workouts.</p>
+          <form class="simple-form" id="signup-form">
             <label for="signup-name">Your name</label>
-            <input id="signup-name" type="text" placeholder="Your name" autocomplete="name" required>
+            <input id="signup-name" type="text" maxlength="60" placeholder="Your name" autocomplete="name" required>
+            <label for="signup-username">Username</label>
+            <input id="signup-username" type="text" pattern="[A-Za-z0-9_]{3,30}" title="3 to 30 letters, numbers, or underscores" placeholder="Letters, numbers, underscores" autocomplete="username" required>
             <label for="signup-email">Email address</label>
             <input id="signup-email" type="email" placeholder="you@example.com" autocomplete="email" required>
             <label for="signup-password">Create a password</label>
-            <input id="signup-password" type="password" minlength="6" placeholder="At least 6 characters" autocomplete="new-password" required>
+            <input id="signup-password" type="password" minlength="8" maxlength="72" placeholder="At least 8 characters" autocomplete="new-password" required>
             <button class="button button-primary button-full" type="submit">Create account <span aria-hidden="true">→</span></button>
-          </form>
+        </form>
         </div>
     </section>
   </main>
