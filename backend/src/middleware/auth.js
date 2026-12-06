@@ -1,26 +1,17 @@
-const pool = require('../db');
+const { COOKIE_NAME, verifyToken } = require('../auth/token');
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-//TEMPORARY stand-in for login, to be replaced by real auth.
-//the caller names a user with an "x-user-id" header. Local testing only.
-async function requireAuth(req, res, next) {
-  if (process.env.NODE_ENV === 'production') {
-    return res.status(500).json({ error: 'Fake auth must not run in production' });
+// Reads the login cookie and sets req.user = { id, role }, or rejects with 401.
+function requireAuth(req, res, next) {
+  const token = req.cookies && req.cookies[COOKIE_NAME];
+  if (!token) {
+    return res.status(401).json({ error: 'Not logged in' });
   }
   try {
-    const id = req.get('x-user-id');
-    if (!id || !UUID_PATTERN.test(id)) {
-      return res.status(401).json({ error: 'Not logged in' });
-    }
-    const { rows } = await pool.query('SELECT id, role FROM users WHERE id = $1', [id]);
-    if (rows.length === 0) {
-      return res.status(401).json({ error: 'Not logged in' });
-    }
-    req.user = rows[0]; //{ id, role }
+    const payload = verifyToken(token);
+    req.user = { id: payload.sub, role: payload.role };
     next();
   } catch (err) {
-    next(err);
+    res.status(401).json({ error: 'Not logged in' });
   }
 }
 

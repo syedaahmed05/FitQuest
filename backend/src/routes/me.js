@@ -14,6 +14,9 @@ router.get('/', requireAuth, async (req, res, next) => {
        WHERE u.id = $1`,
       [req.user.id]
     );
+    if (rows.length === 0) {
+      return res.status(401).json({ error: 'Not logged in' });
+    }
     res.json(rows[0]);
   } catch (err) {
     next(err);
