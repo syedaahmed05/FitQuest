@@ -173,87 +173,187 @@ function getDateKey(date) {
   return year + "-" + month + "-" + day;
 }
 
-// Update the seven-day activity chart and recent workout list.
-function displayWorkouts() {
+// ---------- Connection to the FitQuest backend ----------
+
+// Send a request to the backend. Always returns { ok, status, data }.
+// status 0 means the server could not be reached.
+async function api(path, options) {
+  const settings = Object.assign({ credentials: "same-origin", headers: {} }, options);
+
+  if (settings.body !== undefined) {
+    settings.headers["Content-Type"] = "application/json";
+    settings.body = JSON.stringify(settings.body);
+  }
+
+  try {
+    const response = await fetch(path, settings);
+    let data = null;
+
+    try {
+      data = await response.json();
+    } catch (error) {
+      data = null;
+    }
+
+    return { ok: response.ok, status: response.status, data: data };
+  } catch (error) {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+let currentUser = null;
+
+// Turn a failed request into a message for the toast.
+function describeError(result, fallback) {
+  if (result.status === 0) {
+    return "Can't reach the server. Is it running?";
+  }
+  return (result.data && result.data.error) || fallback;
+}
+
+// Ask the backend who is logged in (the browser sends the login cookie by itself).
+async function loadCurrentUser() {
+  const result = await api("/api/me");
+  currentUser = result.ok ? result.data : null;
+  return currentUser;
+}
+
+// The leaderboard page highlights "you" using the saved name, so keep it in sync.
+function rememberUserForPages(user) {
+  if (user) {
+    const savedUser = readSavedData("fitquest-user", {});
+    saveData("fitquest-user", Object.assign({}, savedUser, {
+      name: user.display_name || user.username
+    }));
+    return;
+  }
+
+  try {
+    localStorage.removeItem("fitquest-user");
+  } catch (error) {
+    delete fallbackStorage["fitquest-user"];
+  }
+}
+
+// Change "Sign in" to "Sign out" when someone is logged in.
+function updateNavigation() {
+  const link = document.querySelector(".nav-signin");
+
+  if (!link || !currentUser) {
+    return;
+  }
+
+  link.textContent = "Sign out";
+  link.addEventListener("click", async function (event) {
+    event.preventDefault();
+    await api("/api/auth/logout", { method: "POST" });
+    rememberUserForPages(null);
+    window.location.href = "account.html";
+  });
+}
+
+// Sign-in and create-account forms on account.html.
+function setupAuthForms() {
+  const loginForm = document.querySelector("#login-form");
+  const signupForm = document.querySelector("#signup-form");
+
+  if (!loginForm || !signupForm) {
+    return;
+  }
+
+  function finishLogin(user) {
+    rememberUserForPages(user);
+    window.location.href = sharedProfileInvite
+      ? "profile.html?shared=" + encodeURIComponent(sharedProfileInvite)
+      : "index.html";
+  }
+
+  loginForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const button = loginForm.querySelector("button[type='submit']");
+    button.disabled = true;
+
+    const result = await api("/api/auth/login", {
+      method: "POST",
+      body: {
+        email: document.querySelector("#login-email").value,
+        password: document.querySelector("#login-password").value
+      }
+    });
+
+    button.disabled = false;
+
+    if (result.ok) {
+      finishLogin(result.data);
+    } else {
+      showMessage(describeError(result, "Could not sign in."));
+    }
+  });
+
+  signupForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const button = signupForm.querySelector("button[type='submit']");
+    button.disabled = true;
+
+    const result = await api("/api/auth/signup", {
+      method: "POST",
+      body: {
+        display_name: document.querySelector("#signup-name").value,
+        username: document.querySelector("#signup-username").value,
+        email: document.querySelector("#signup-email").value,
+        password: document.querySelector("#signup-password").value
+      }
+    });
+
+    button.disabled = false;
+
+    if (result.ok) {
+      finishLogin(result.data);
+    } else {
+      showMessage(describeError(result, "Could not create your account."));
+    }
+  });
+}
+
+// ---------- Dashboard on the home page ----------
+
+// What the dashboard shows when nobody is logged in.
+function emptyDashboard() {
+  const daily = [];
+
+  for (let daysAgo = 6; daysAgo >= 0; daysAgo -= 1) {
+    const date = new Date();
+    date.setDate(date.getDate() - daysAgo);
+    daily.push({ day: getDateKey(date), minutes: 0, workouts: 0 });
+  }
+
+  return { streak: 0, week: { workouts: 0, minutes: 0 }, daily: daily, recent: [] };
+}
+
+// Fill in the stats, the seven-day chart, and the recent workout list.
+function drawDashboard(data) {
   const chart = document.querySelector("#week-chart");
 
   if (!chart) {
     return;
   }
 
-  const savedWorkouts = readSavedData("fitquest-workouts", []);
-  const workouts = Array.isArray(savedWorkouts) ? savedWorkouts : [];
-  const dailyMinutes = {};
-  const activeDates = {};
-  const today = new Date();
-  const days = [];
-
-  // Create a list of the last seven days, starting six days ago.
-  for (let daysAgo = 6; daysAgo >= 0; daysAgo -= 1) {
-    const date = new Date(today);
-    date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() - daysAgo);
-    days.push(date);
-    dailyMinutes[getDateKey(date)] = 0;
-  }
-
-  // Add each workout's minutes to the correct day.
-  workouts.forEach(function (workout) {
-    const workoutDate = new Date(workout.date);
-
-    if (Number.isNaN(workoutDate.getTime())) {
-      return;
-    }
-
-    const dateKey = getDateKey(workoutDate);
-    activeDates[dateKey] = true;
-
-    if (dailyMinutes[dateKey] !== undefined) {
-      dailyMinutes[dateKey] += Number(workout.amount) || 0;
-    }
-  });
-
-  const weeklyWorkouts = workouts.filter(function (workout) {
-    const workoutDate = new Date(workout.date);
-    return !Number.isNaN(workoutDate.getTime())
-      && dailyMinutes[getDateKey(workoutDate)] !== undefined;
-  });
-
-  const weeklyMinutes = weeklyWorkouts.reduce(function (total, workout) {
-    return total + (Number(workout.amount) || 0);
-  }, 0);
-
-  // Count consecutive active days, starting with today or yesterday.
-  const streakStart = new Date(today);
-  streakStart.setHours(0, 0, 0, 0);
-
-  if (!activeDates[getDateKey(streakStart)]) {
-    streakStart.setDate(streakStart.getDate() - 1);
-  }
-
-  let streak = 0;
-  const streakDate = new Date(streakStart);
-
-  while (activeDates[getDateKey(streakDate)]) {
-    streak += 1;
-    streakDate.setDate(streakDate.getDate() - 1);
-  }
-
-  document.querySelector("#workout-count").textContent = weeklyWorkouts.length;
-  document.querySelector("#weekly-minutes").textContent = weeklyMinutes;
-  document.querySelector("#streak-count").textContent = streak;
+  document.querySelector("#workout-count").textContent = data.week.workouts;
+  document.querySelector("#weekly-minutes").textContent = data.week.minutes;
+  document.querySelector("#streak-count").textContent = data.streak;
 
   let largestDay = 1;
-  Object.keys(dailyMinutes).forEach(function (dateKey) {
-    if (dailyMinutes[dateKey] > largestDay) {
-      largestDay = dailyMinutes[dateKey];
+  data.daily.forEach(function (entry) {
+    if (entry.minutes > largestDay) {
+      largestDay = entry.minutes;
     }
   });
+
   chart.textContent = "";
 
-  days.forEach(function (date) {
-    const dateKey = getDateKey(date);
-    const minutes = dailyMinutes[dateKey];
+  data.daily.forEach(function (entry) {
+    const parts = entry.day.split("-");
+    const date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
     const day = document.createElement("div");
     const amount = document.createElement("span");
     const barTrack = document.createElement("div");
@@ -262,17 +362,17 @@ function displayWorkouts() {
 
     day.className = "chart-day";
     amount.className = "chart-minutes";
-    amount.textContent = minutes + " min";
+    amount.textContent = entry.minutes + " min";
 
     barTrack.className = "bar-track";
     bar.className = "bar";
-    bar.style.height = minutes === 0
+    bar.style.height = entry.minutes === 0
       ? "4px"
-      : Math.max(10, (minutes / largestDay) * 100) + "%";
+      : Math.max(10, (entry.minutes / largestDay) * 100) + "%";
     barTrack.appendChild(bar);
 
     label.textContent = date.toLocaleDateString(undefined, { weekday: "short" });
-    day.setAttribute("aria-label", label.textContent + ": " + minutes + " minutes");
+    day.setAttribute("aria-label", label.textContent + ": " + entry.minutes + " minutes");
     day.appendChild(amount);
     day.appendChild(barTrack);
     day.appendChild(label);
@@ -281,7 +381,7 @@ function displayWorkouts() {
 
   const activityList = document.querySelector("#activity-list");
   const emptyMessage = document.querySelector("#empty-workouts");
-  const recentWorkouts = workouts.slice(0, 5);
+  const recentWorkouts = data.recent.slice(0, 5);
 
   activityList.textContent = "";
   emptyMessage.hidden = recentWorkouts.length > 0;
@@ -293,35 +393,98 @@ function displayWorkouts() {
 
     item.className = "activity-item";
     activityName.textContent = workout.type;
-    activityTime.textContent = workout.amount + " minutes";
+    activityTime.textContent = workout.duration_min + " minutes";
     item.appendChild(activityName);
     item.appendChild(activityTime);
     activityList.appendChild(item);
   });
 }
 
+// Load the logged-in user's workouts from the backend and show them.
+async function loadDashboard() {
+  if (!document.querySelector("#week-chart")) {
+    return;
+  }
+
+  const note = document.querySelector(".local-note");
+  const emptyMessage = document.querySelector("#empty-workouts");
+
+  if (!currentUser) {
+    drawDashboard(emptyDashboard());
+    emptyMessage.textContent = "Sign in to see your workouts.";
+    if (note) {
+      note.textContent = "Sign in to save your workouts.";
+    }
+    return;
+  }
+
+  emptyMessage.textContent = "Your workouts will appear here after you add one.";
+  if (note) {
+    note.textContent = "Your workouts are saved to your account.";
+  }
+
+  const timeZone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const result = await api("/api/workouts?tz=" + timeZone);
+
+  if (!result.ok) {
+    drawDashboard(emptyDashboard());
+    showMessage(describeError(result, "Could not load your workouts."));
+    return;
+  }
+
+  drawDashboard(result.data);
+}
+
+// ---------- Start-up ----------
+
+const userReady = loadCurrentUser();
+
 // Save the workout entered on the home page.
 const workoutForm = document.querySelector("#workout-form");
 
 if (workoutForm) {
-  workoutForm.addEventListener("submit", function (event) {
+  workoutForm.addEventListener("submit", async function (event) {
     event.preventDefault();
+    await userReady;
 
-    const activityType = document.querySelector("#workout-type").value;
-    const minutes = Number(document.querySelector("#workout-amount").value);
-    const workouts = readSavedData("fitquest-workouts", []);
+    if (!currentUser) {
+      showMessage("Sign in to log a workout.");
+      window.setTimeout(function () {
+        window.location.href = "account.html";
+      }, 1200);
+      return;
+    }
 
-    workouts.unshift({
-      type: activityType,
-      amount: minutes,
-      date: new Date().toISOString()
+    const button = workoutForm.querySelector("button[type='submit']");
+    button.disabled = true;
+
+    const result = await api("/api/workouts", {
+      method: "POST",
+      body: {
+        type: document.querySelector("#workout-type").value,
+        duration_min: Number(document.querySelector("#workout-amount").value)
+      }
     });
 
-    saveData("fitquest-workouts", workouts);
+    button.disabled = false;
+
+    if (!result.ok) {
+      showMessage(describeError(result, "Could not save that workout."));
+      return;
+    }
+
     workoutForm.reset();
-    displayWorkouts();
-    showMessage("Workout saved in this browser. Nice work!");
+    showMessage("Workout saved. Nice work!");
+    loadDashboard();
   });
 }
 
-displayWorkouts();
+setupAuthForms();
+
+userReady.then(function () {
+  if (currentUser) {
+    rememberUserForPages(currentUser);
+  }
+  updateNavigation();
+  loadDashboard();
+});
