@@ -308,10 +308,7 @@
         <h1>Leaderboard</h1>
       </div>
       <div class="leaderboard-header-actions">
-        <div class="leaderboard-switch" role="tablist" aria-label="Leaderboard type">
-          <button type="button" role="tab" aria-selected="true" data-ranking="minutes">Minutes</button>
-          <button type="button" role="tab" aria-selected="false" data-ranking="levels">Levels</button>
-        </div>
+        
         <a class="button button-outline" href="index.html">Back to dashboard</a>
       </div>
     </header>
@@ -381,41 +378,8 @@
       }
 
             function buildPlayerData() {
-        if (selectedRanking === 'minutes' && livePlayers && livePlayers.length) {
-          return livePlayers;
-        }
-        const currentUser = readData('fitquest-user', { name: 'Billie Eilish' });
-        const currentName = currentUser && currentUser.name ? currentUser.name : 'Billie Eilish';
-        const workouts = Array.isArray(readData('fitquest-workouts', [])) ? readData('fitquest-workouts', []) : [];
-        const currentMinutes = workouts.reduce(function (total, workout) {
-          return total + (Number(workout.amount) || 0);
-        }, 0);
-        const challengeState = readData('fitquest-challenges', {});
-        const currentXp = Math.max(0, Number(challengeState.xp) || 0);
-
-        const players = {
-          [currentName]: {
-            name: currentName,
-            minutes: currentMinutes,
-            workouts: workouts.length,
-            xp: currentXp,
-            badge: 'You',
-            avatar: currentUser.avatar
-          },
-          'Alex Lewis': { name: 'Alex Lewis', minutes: 360, workouts: 8, xp: 1800, badge: 'Runner' },
-          'Maya Chen': { name: 'Maya Chen', minutes: 330, workouts: 7, xp: 1250, badge: 'Climber' },
-          'Jordan Smith': { name: 'Jordan Smith', minutes: 295, workouts: 6, xp: 700, badge: 'Cyclist' },
-          'Aaliyah Brooks': { name: 'Aaliyah Brooks', minutes: 270, workouts: 5, xp: 400, badge: 'Strong' }
-        };
-
-        return Object.values(players).sort(function (a, b) {
-          if (selectedRanking === 'levels') {
-            const levelDifference = getLevelProgress(b.xp).level - getLevelProgress(a.xp).level;
-            return levelDifference || b.xp - a.xp;
-          }
-          return b.minutes - a.minutes;
-        });
-      }
+        return livePlayers || [];
+      }     
 
       let selectedRanking = 'minutes';
 
@@ -484,15 +448,14 @@
 
             renderLeaderboard();
 
-      function loadLivePlayers() {
+            function loadLivePlayers() {
         fetch('/api/leaderboard')
           .then(function (response) {
             if (!response.ok) { throw new Error('Leaderboard request failed'); }
             return response.json();
           })
           .then(function (rows) {
-            if (!Array.isArray(rows) || !rows.length) { return; }
-            livePlayers = rows.map(function (row) {
+            livePlayers = (Array.isArray(rows) ? rows : []).map(function (row) {
               return {
                 name: row.display_name || row.username,
                 minutes: Number(row.total_minutes) || 0,
@@ -504,7 +467,8 @@
             renderLeaderboard();
           })
           .catch(function () {
-            // Backend not running: keep showing the built-in sample data.
+            livePlayers = [];
+            renderLeaderboard();
           });
       }
 
