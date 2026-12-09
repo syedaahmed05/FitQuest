@@ -1,0 +1,13 @@
+{
+  "name": "fitquest",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Root package for Elastic Beanstalk: installs and starts the backend in ./backend",
+  "scripts": {
+    "postinstall": "npm ci --prefix backend --omit=dev",
+    "start": "npm start --prefix backend"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
